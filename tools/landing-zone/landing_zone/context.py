@@ -8,6 +8,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import style
 from .retry import Fatal, retry
 from .tools import OpenStack, Stack, Tofu
 
@@ -53,7 +54,7 @@ class Context:
 
     def notify(self, message):
         """Tells the operator: printed, and given to notify_hook when one is configured."""
-        self.runner.echo(message)
+        self.runner.echo(style.status(message))
         hook = self.config.get("notify_hook")
         if hook and not self.runner.dry_run:
             self.runner.run([hook, message], check=False, quiet=True)
@@ -137,7 +138,7 @@ class Context:
             self._log(key).write_text(result.stdout + result.stderr)
             for line in [] if self.runner.verbose else (result.stdout + result.stderr).splitlines():
                 if re.search(r"^Apply complete|Error|error", line):
-                    self.runner.echo(line)
+                    self.runner.echo(style.status(line))
         return result.returncode
 
     def apply(self, key, empty_plan=True):

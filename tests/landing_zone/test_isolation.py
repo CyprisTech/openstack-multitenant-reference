@@ -141,3 +141,58 @@ class CheckWithRowsTest(unittest.TestCase):
         done = subprocess.run([sys.executable, str(root / "tests/isolation/check.py"), "--rows", f.name, "--key", "k"],
                               capture_output=True, text=True)  # fmt: skip
         self.assertNotIn("--private is required", done.stderr)
+
+
+class ColumnsTest(unittest.TestCase):
+    def test_the_columns_are_as_wide_as_their_longest_label(self):
+        import importlib.util
+        import sys
+
+        path = Path(__file__).resolve().parents[2] / "tests/isolation/check.py"
+        spec = importlib.util.spec_from_file_location("check", path)
+        check = importlib.util.module_from_spec(spec)
+        saved, sys.argv = sys.argv, ["check.py"]
+        try:
+            spec.loader.exec_module(check)
+        finally:
+            sys.argv = saved
+        rows = [("entry-point demo-edge-1", "shop service address", 443, "open", None), ("a", "b", 22, "closed", None)]
+        self.assertEqual(check.widths(rows), (23, 20, 8))
+
+
+class CheckColoursTest(unittest.TestCase):
+    def load(self):
+        import importlib.util
+        import sys
+
+        path = Path(__file__).resolve().parents[2] / "tests/isolation/check.py"
+        spec = importlib.util.spec_from_file_location("check", path)
+        check = importlib.util.module_from_spec(spec)
+        saved, sys.argv = sys.argv, ["check.py"]
+        try:
+            spec.loader.exec_module(check)
+        finally:
+            sys.argv = saved
+        return check
+
+    def test_no_colour_without_a_terminal_or_with_no_color(self):
+        import os
+        from unittest import mock
+
+        check = self.load()
+        plain = {"NO_COLOR": "", "FORCE_COLOR": ""}
+        with mock.patch.dict(os.environ, plain), mock.patch("sys.stdout.isatty", return_value=False):
+            self.assertEqual(check.paint("open    ", True), "open    ")
+        with mock.patch.dict(os.environ, {"NO_COLOR": "1", "FORCE_COLOR": "1"}):
+            self.assertEqual(check.paint("open    ", True), "open    ")
+
+    def test_colours_keep_the_padding_of_the_cell(self):
+        import os
+        import re
+        from unittest import mock
+
+        check = self.load()
+        with mock.patch.dict(os.environ, {"NO_COLOR": "", "FORCE_COLOR": "1"}):
+            ok, ko = check.paint("open    ", True), check.paint("closed  ", False)
+        self.assertTrue(ok.startswith("\033[32m") and ko.startswith("\033[31m"))
+        self.assertEqual(re.sub(r"\033\[[0-9;]*m", "", ok), "open    ")

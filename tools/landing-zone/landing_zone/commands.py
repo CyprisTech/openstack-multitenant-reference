@@ -3,6 +3,7 @@ updates its Kubernetes clusters as a whole (update-clusters)."""
 
 import json
 import os
+import re
 from urllib.parse import urlsplit
 
 from . import isolation
@@ -50,24 +51,112 @@ def plan(ctx):
     return lines, changed
 
 
-def status(ctx):
-    """What is deployed: each stack of the scenario and the number of resources in its state, and
-    the kubeconfig of each cluster. Nothing is planned: lz plan says what would change."""
+# The families of resources lz status counts, each with the objects it shows in parentheses. Load
+# balancer pools, members and monitors, and floating IP associations are part of their family
+# and counted in the full list only (--resources).
+FAMILIES = [
+    ("instance", ["openstack_compute_instance_v2"], [("server group", ["openstack_compute_servergroup_v2"])]),
+    ("load balancer", ["openstack_lb_loadbalancer_v2"], [("listener", ["openstack_lb_listener_v2"])]),
+    ("network", ["openstack_networking_network_v2"], [("subnet", ["openstack_networking_subnet_v2"]),
+                                                       ("port", ["openstack_networking_port_v2"])]),
+    ("router", ["openstack_networking_router_v2"], [("interface", ["openstack_networking_router_interface_v2"]),
+                                                     ("route", ["openstack_networking_router_route_v2"])]),
+    ("security group", ["openstack_networking_secgroup_v2"], [("rule", ["openstack_networking_secgroup_rule_v2"])]),
+    ("floating IP", ["openstack_networking_floatingip_v2"], []),
+    ("DNS zone", ["openstack_dns_zone_v2"], [("record", ["openstack_dns_recordset_v2"])]),
+    ("volume", ["openstack_blockstorage_volume_v3", "openstack_blockstorage_volume_v2"], []),
+]  # fmt: skip
+PARTS = {"openstack_lb_pool_v2", "openstack_lb_member_v2", "openstack_lb_members_v2", "openstack_lb_monitor_v2",
+         "openstack_networking_floatingip_associate_v2", "openstack_compute_volume_attach_v2"}  # fmt: skip
+NOT_CLOUD = re.compile(r"^(terraform_data|null_resource|random_\w+|local_\w+|tls_\w+|time_\w+)$")
+SERVICES = {"compute", "networking", "lb", "dns", "blockstorage", "identity", "images", "objectstorage", "keymanager"}
+
+
+def resource_type(address):
+    """The type of a resource of a state address, or None for a data source."""
+    parts = re.sub(r"\[[^\]]*\]", "", address).split(".")
+    if "data" in parts[:-2]:
+        return None
+    return parts[-2] if len(parts) >= 2 else None
+
+
+def plural(n, name):
+    if n == 1:
+        return f"1 {name}"
+    if name.endswith("y") and not name.endswith(("ay", "ey", "oy")):
+        return f"{n} {name[:-1]}ies"
+    return f"{n} {name}{'es' if name.endswith(('s', 'sh', 'ch', 'x')) else 's'}"
+
+
+def readable(kind):
+    """A readable name for a type outside the families: openstack_networking_rbac_policy_v2 -> rbac policy."""
+    words = re.sub(r"_v\d+$", "", kind).split("_")[1:]
+    return " ".join(words[1:] if words and words[0] in SERVICES and len(words) > 1 else words) or kind
+
+
+def families(addresses):
+    """What a state holds, by family: ["3 instances (1 server group)", "1 load balancer (2 listeners)", …].
+    Data sources and the objects that are not resources of the cloud are left out."""
+    counts = {}
+    for address in addresses:
+        kind = resource_type(address)
+        if kind and not NOT_CLOUD.match(kind):
+            counts[kind] = counts.get(kind, 0) + 1
+    shown, out = set(PARTS), []
+    for name, kinds, subs in FAMILIES:
+        n = sum(counts.get(k, 0) for k in kinds)
+        inner = []
+        for sub, sub_kinds in subs:
+            m = sum(counts.get(k, 0) for k in sub_kinds)
+            shown.update(sub_kinds)
+            if m:
+                inner.append(plural(m, sub) if n else plural(m, f"{name} {sub}"))
+        shown.update(kinds)
+        if n:
+            out.append(plural(n, name) + (f" ({', '.join(inner)})" if inner else ""))
+        else:
+            out += inner
+    out += [plural(n, readable(k)) for k, n in sorted(counts.items()) if k not in shown]
+    return out
+
+
+def wrap(head, parts, width=100):
+    """head and the parts joined by " · ", on several lines indented under the first part when long."""
+    lines, line = [], head
+    for part in parts:
+        candidate = part if line == head else f"{line} · {part}"
+        if line != head and len(candidate) > width:
+            lines.append(line)
+            line = " " * len(head) + part
+        else:
+            line = head + part if line == head else candidate
+    lines.append(line)
+    return lines
+
+
+def status(ctx, resources=False):
+    """What is deployed: each stack of the scenario and its resources by family (from its state, no
+    call to the cloud), and the kubeconfig of each cluster. With resources, every address of each
+    state. Nothing is planned: lz plan says what would change."""
     lines = []
+    width = max([len(k) for k in ctx.scenario.stacks] + [12]) + 2
     for key in ctx.scenario.stacks:
         stack = ctx.stack(key)
         ctx.tofu.init(stack)
         listed = ctx.runner.run(ctx.tofu._cmd(stack, "state", "list"), cwd=ctx.root, env=stack.env(), check=False,
                                 quiet=True)  # fmt: skip
-        count = len(listed.stdout.split()) if listed.returncode == 0 else 0
-        line = f"{key:<18} " + (f"{count} resources" if count else "not deployed")
-        if key in ctx.options.get("clusters", KUBERNETES) and count:
+        addresses = listed.stdout.split() if listed.returncode == 0 else []
+        head = f"{key:<{width}}"
+        parts = families(addresses) if addresses else ["not deployed"]
+        if key in ctx.options.get("clusters", KUBERNETES) and addresses:
             config = kubeconfig(ctx, key)
-            created = f", kubeconfig {config}"
-            line += created if config.exists() else ", no kubeconfig yet (its bootstrap instance creates the cluster)"
             if config.exists():
-                line += ", " + revision_state(ctx, key, config)
-        lines.append(line)
+                parts += [f"kubeconfig {config}", revision_state(ctx, key, config)]
+            else:
+                parts.append("no kubeconfig yet (its bootstrap instance creates the cluster)")
+        lines += wrap(head, parts)
+        if resources:
+            lines += [" " * width + a for a in addresses if resource_type(a)]
     return lines
 
 

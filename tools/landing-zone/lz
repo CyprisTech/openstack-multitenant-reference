@@ -25,10 +25,10 @@ import time
 import tomllib
 from pathlib import Path
 
-from landing_zone import commands, deployment, preflight, previous
+from landing_zone import commands, deployment, preflight, previous, style
 from landing_zone import scenario as scenarios
 from landing_zone.context import Context
-from landing_zone.report import Report
+from landing_zone.report import Report, run_title
 from landing_zone.steps import GUIDES, load
 from landing_zone.tools import Runner
 
@@ -49,7 +49,7 @@ class Tee:
         self.stream, self.file = stream, file
 
     def write(self, text):
-        self.file.write(text)
+        self.file.write(style.strip(text))  # the file keeps the text, not the colours of the terminal
         return self.stream.write(text)
 
     def flush(self):
@@ -93,7 +93,7 @@ COMMANDS = {
     "apply": ("apply the sequences or steps given (default: the sequence try)", ["try"]),
     "plan": ("what an apply would change in each deployed stack; nothing is changed", None),
     "check": ("the isolation of the deployment: rows from its members, probed (tests/isolation/check.py)", None),
-    "status": ("what is deployed: the stacks and the number of their resources, the clusters", None),
+    "status": ("what is deployed: the resources of each stack by family, the clusters", None),
     "update-clusters": ("each deployed cluster takes the manifests of its stack (update-cluster.sh)", None),
     "upgrade": ("this release applied over the deployed one, stack by stack (the step migrate)", ["migrate"]),
     "teardown": ("destroy everything, in waves, then check that nothing is left", ["teardown", "leftovers"]),
@@ -128,6 +128,8 @@ def parse(argv):
     parser.add_argument("--no-preflight", action="store_true", help="skip the checks before the first step")
     parser.add_argument("--allow-existing", action="store_true",
                         help="start although the projects hold objects and no state of the scenario does")
+    if command == "status":
+        parser.add_argument("--resources", action="store_true", help="every resource of each state, by address")
     if command == "campaign":
         parser.add_argument("--record", action="store_true", help="record each step with asciinema, in <work>/casts")
         parser.add_argument("--from", dest="previous", metavar="TAG",
@@ -206,8 +208,8 @@ def main(argv=None):
             parser.error("check takes the configuration file of a deployment (landing-zone.toml)")
         return commands.check(ctx, deployed)
     if args.command in ("plan", "status", "update-clusters"):
-        return read_or_update(args.command, ctx)
-    label = "campaign" if ctx.campaign else f"lz {args.command}"
+        return read_or_update(args.command, ctx, resources=getattr(args, "resources", False))
+    title = run_title(args.command, scenario.name, ctx.campaign)
     report = Report(scenario.name, scenario.profile, mode, args.dry_run)
     steps = load()
     names = scenario.expand(args.items)
@@ -215,7 +217,7 @@ def main(argv=None):
         try:
             preflight.check(ctx, names, allow_existing=args.allow_existing)
         except Exception as error:  # nothing has run: say why and stop
-            ctx.notify(f"{label} {scenario.name} {mode} not started: {error}")
+            ctx.notify(f"{title} {mode} not started: {error}")
             return 1
     if args.previous and not os.environ.get(INNER):
         # The previous release, deployed once in a worktree that then checks out this commit:
@@ -235,15 +237,17 @@ def main(argv=None):
 
     outer = not os.environ.get(INNER)  # a recorded step: the outer run tells the operator
     steps_notified = outer and config.get("notify_steps", True) and not args.dry_run
+    # Each step started and done: for the hook (a chat, a phone); on the terminal, lz already prints them.
+    each_step = steps_notified and bool(config.get("notify_hook"))
     campaign_started = time.monotonic()
     if steps_notified:
-        ctx.notify(f"{label} {scenario.name} {mode} started: {len(names)} steps")
+        ctx.notify(f"{title} {mode} started: {len(names)} steps")
 
     for name in names:
         entry = report.step(name)
-        if steps_notified:
+        if each_step:
             ctx.notify(f"{mode}: step {name} started")
-        print(f"\n== [{time.strftime('%H:%M:%S', time.gmtime())} {mode}] {name}", flush=True)
+        print("\n" + style.paint(f"== [{time.strftime('%H:%M:%S', time.gmtime())} {mode}] {name}", style.BOLD), flush=True)
         function = steps.get(name)
         if function is None:
             entry.status = "not-ported"
@@ -259,7 +263,7 @@ def main(argv=None):
         except Exception as error:  # a step fails in any way; the campaign stops and says why
             entry.status = "failed"
             entry.error = str(error)
-            print(f"step {name} failed: {error}", file=sys.stderr)
+            print(style.paint(f"step {name} failed: {error}", style.RED, sys.stderr), file=sys.stderr)
         finally:
             entry.seconds = round(time.monotonic() - started, 1)
             report.durations = ctx.durations
@@ -267,32 +271,32 @@ def main(argv=None):
         if entry.status == "ok" and name in GUIDES:
             entry.measures["guide"] = ", ".join(GUIDES[name])
             report.write(ctx.work / (INNER_REPORT if os.environ.get(INNER) else "report.json"))
-        if entry.status == "ok" and steps_notified:
+        if entry.status == "ok" and each_step:
             measures = ", ".join(f"{k} {v}" for k, v in entry.measures.items() if k != "cast")
             ctx.notify(f"{mode}: step {name} ok in {entry.seconds / 60:.0f} min" + (f" ({measures})" if measures else ""))
         if entry.status == "failed":
             if outer:
                 error = (entry.error or "").strip().splitlines()
-                ctx.notify(f"{label} {scenario.name} {mode} stopped at step {name} after {entry.seconds / 60:.0f} min"
+                ctx.notify(f"{title} {mode} stopped at step {name} after {entry.seconds / 60:.0f} min"
                            + (f": {error[0][:200]}" if error else ""))
             break
 
     if steps_notified and report.ok:
         minutes = (time.monotonic() - campaign_started) / 60
-        ctx.notify(f"{label} {scenario.name} {mode} finished in {minutes:.0f} min: every step passed")
+        ctx.notify(f"{title} {mode} finished in {minutes:.0f} min: every step passed")
     if not os.environ.get(INNER):  # a recorded step: the outer run prints the summary
         print("\n" + report.summary())
     return 0 if report.ok else 1
 
 
-def read_or_update(command, ctx):
+def read_or_update(command, ctx, resources=False):
     """plan and status read the deployment; update-clusters updates its clusters from their stacks."""
     if command == "plan":
         lines, changed = commands.plan(ctx)
         print("\n".join(lines))
         return 2 if changed else 0  # as plan -detailed-exitcode: 2 when something would change
     if command == "status":
-        print("\n".join(commands.status(ctx)))
+        print("\n".join(commands.status(ctx, resources=resources)))
         return 0
     updated = commands.update_clusters(ctx)
     print("updated: " + (", ".join(updated) if updated else "no deployed cluster"))

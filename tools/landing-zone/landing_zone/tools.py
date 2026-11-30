@@ -6,6 +6,8 @@ import shlex
 import subprocess
 from dataclasses import dataclass
 
+from . import style
+
 
 @dataclass
 class Result:
@@ -47,7 +49,7 @@ class Runner:
         if not quiet:
             # The data directory of a tenant that shares its stack's directory, as a shell would show it.
             data = f"TF_DATA_DIR={self.shown(env['TF_DATA_DIR'])} " if env and env.get("TF_DATA_DIR") else ""
-            self.echo("$ " + data + shlex.join(self.shown(c) for c in cmd))
+            self.echo(style.paint("$ " + data + shlex.join(self.shown(c) for c in cmd), style.DIM))
         if self.dry_run:
             self.commands.append((cmd, str(cwd) if cwd else None))
             result = self.fake(cmd)

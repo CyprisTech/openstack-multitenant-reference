@@ -52,10 +52,13 @@ def answer(cmd):
     """vm deployed (three resources) and planned with changes; the other stacks empty."""
     stack = cmd[1].removeprefix("-chdir=") if len(cmd) > 1 else ""
     if cmd[2:4] == ["state", "list"]:
-        return Result(0, "a.one\na.two\na.three\n" if stack == "stacks/tenants/vm" else "")
+        return Result(0, STATE if stack == "stacks/tenants/vm" else "")
     if cmd[2] == "show":
         return Result(0, json.dumps(PLAN))
     return Result(0)
+
+
+STATE = "openstack_compute_instance_v2.web[0]\nopenstack_compute_instance_v2.web[1]\nopenstack_networking_router_v2.web\n"
 
 
 class PlanStatusTest(unittest.TestCase):
@@ -71,8 +74,12 @@ class PlanStatusTest(unittest.TestCase):
 
     def test_status_counts_the_resources_of_each_stack(self):
         lines = commands.status(context(answer))
-        self.assertIn("web                3 resources", lines)
-        self.assertIn("receiver           not deployed", lines)
+        self.assertIn("web           2 instances · 1 router", lines)
+        self.assertIn("receiver      not deployed", lines)
+
+    def test_status_lists_every_resource_with_resources(self):
+        lines = commands.status(context(answer), resources=True)
+        self.assertIn("              openstack_networking_router_v2.web", lines)
 
 
 if __name__ == "__main__":

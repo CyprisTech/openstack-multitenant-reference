@@ -37,7 +37,7 @@ A shared service with `provides` gives values to the tenants (the URL of your re
 
 ## Commands
 
-Each command takes the configuration file of a deployment, or a scenario of the reference by name (`private-cloud`, `public-cloud`) for its test deployment. `--dry-run` prints the commands without running them.
+Each command takes the configuration file of a deployment, or a scenario of the reference by name (`private-cloud`, `public-cloud`) for its test deployment. `--dry-run` prints the commands without running them. On a terminal, `lz` colours its own lines (steps, commands, results); `NO_COLOR` turns the colours off, `FORCE_COLOR` turns them on without a terminal. Files and logs never hold colours.
 
 | Command | What it does |
 |---|---|
@@ -45,7 +45,7 @@ Each command takes the configuration file of a deployment, or a scenario of the 
 | `deploy` | your landing zone, from its configuration file |
 | `plan` | what an apply would change in each deployed stack, kept in `<work>/plans`; nothing is changed. Exit code 2 when something would change |
 | `check` | the isolation of the deployment: rows from its members, probed from the machine running `lz` and from an instance of each member ([check the isolation](../../docs/guides/check-isolation.md)) |
-| `status` | what is deployed: each stack and the number of its resources, the kubeconfig of each cluster |
+| `status` | what is deployed: the resources of each stack by family (instances, load balancers, networks, routers, security groups, floating IPs…), read from its state; the kubeconfig of each cluster. `--resources` lists every resource by address |
 | `update-clusters` | each deployed cluster takes the manifests of its stack, as after an apply ([lifecycle](../../docs/guides/kubernetes-lifecycle.md)) |
 | `upgrade` | this release applied over the deployed one, stack by stack ([upgrade guide](../../docs/guides/upgrade.md)) |
 | `teardown` | everything destroyed, in waves, then a check that nothing is left ([teardown guide](../../docs/guides/teardown.md)) |

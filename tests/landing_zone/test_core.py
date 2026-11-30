@@ -1,14 +1,16 @@
 """Retries, scenes, the runner's dry run and the end steps, without a cloud."""
 
+import io
 import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from landing_zone import retry
+from landing_zone import retry, style
 from landing_zone.context import INPUTS, Context, StepFailed
-from landing_zone.report import Report, StepReport
+from landing_zone.report import Report, StepReport, run_title
 from landing_zone.scenario import Scenario
 from landing_zone.steps import load
 from landing_zone.tools import CommandError, Result, Runner
@@ -82,13 +84,43 @@ class RunnerTest(unittest.TestCase):
 
 
 class SummaryTest(unittest.TestCase):
-    def test_the_guides_are_listed_below_the_table(self):
+    def test_the_guides_are_listed_one_per_line_below_the_table(self):
         report = Report("deploy", "private-cloud", "gateway", True)
         step = report.step("planes")
         step.status, step.measures = "ok", {"attachments": 6, "guide": "docs/a.md, docs/b.md"}
         lines = report.summary().splitlines()
         self.assertEqual(lines[1].split(), ["ok", "planes", "0", "s", "attachments=6"])
-        self.assertEqual(lines[2:], ["guides:", "  planes           docs/a.md, docs/b.md"])
+        self.assertEqual(lines[2:], ["guides:", "  planes docs/a.md", "         docs/b.md"])
+
+    def test_the_name_column_is_as_wide_as_the_longest_name(self):
+        report = Report("deploy", "private-cloud", "gateway", True)
+        for name in ("prep", "deploy-entry-point"):
+            report.step(name).status = "ok"
+        lines = report.summary().splitlines()[1:]
+        self.assertEqual(lines[0].index(" 0 s"), lines[1].index(" 0 s"))
+
+
+class StyleTest(unittest.TestCase):
+    def setUp(self):
+        self.saved = {k: os.environ.pop(k, None) for k in ("NO_COLOR", "FORCE_COLOR")}
+
+    def tearDown(self):
+        for k, v in self.saved.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
+
+    def test_no_colours_without_a_terminal_nor_with_no_color(self):
+        self.assertEqual(style.paint("x", style.GREEN, io.StringIO()), "x")
+        os.environ["FORCE_COLOR"], os.environ["NO_COLOR"] = "1", "1"
+        self.assertEqual(style.paint("x", style.GREEN), "x")
+
+    def test_force_color_colours_and_strip_removes_them(self):
+        os.environ["FORCE_COLOR"] = "1"
+        painted = style.status("Apply complete! Resources: 1 added")
+        self.assertNotEqual(painted, "Apply complete! Resources: 1 added")
+        self.assertEqual(style.strip(painted), "Apply complete! Resources: 1 added")
+        self.assertIn("\x1b[31m", style.status("step planes failed: boom"))
 
 
 class SceneTest(unittest.TestCase):
@@ -221,3 +253,10 @@ class EndStepsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RunTitleTest(unittest.TestCase):
+    def test_the_scenario_is_not_repeated_when_named_after_the_command(self):
+        self.assertEqual(run_title("deploy", "deploy"), "lz deploy")
+        self.assertEqual(run_title("try", "private-cloud"), "lz try private-cloud")
+        self.assertEqual(run_title("campaign", "private-cloud", campaign=True), "campaign private-cloud")

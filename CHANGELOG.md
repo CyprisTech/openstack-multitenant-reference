@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `lz` output easier to read: its own lines coloured on a terminal (`NO_COLOR`, `FORCE_COLOR`), the summary's columns as wide as their content and its guides one per line, the steps' start and end lines printed only for a notification hook; `lz status` counts the resources of each stack by family (`--resources` lists them); the columns of the isolation test as wide as their labels, its results in green or red; a deployment's run no longer named twice (`lz deploy`, not `lz deploy deploy`).
 - ADR-0015 to ADR-0018 accepted.
 - `lz` prints the paths under the reference's root relative to it, where the commands run, and the home directory as `~`; the summary lists the guides of the steps below its table.
 

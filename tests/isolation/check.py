@@ -518,26 +518,46 @@ def certificate_rows(d, args):
     return rows
 
 
+def colour():
+    """Colours on a terminal, or with FORCE_COLOR=1; never with NO_COLOR (no-color.org)."""
+    if os.environ.get("NO_COLOR"):
+        return False
+    return bool(os.environ.get("FORCE_COLOR")) or sys.stdout.isatty()
+
+
+def paint(text, ok):
+    """`text` in green when ok, in red otherwise, when colours are on. Pad before painting: the
+    codes do not count in the width of a column."""
+    return f"\033[{32 if ok else 31}m{text}\033[0m" if colour() else text
+
+
+def widths(rows):
+    """The width of the from, to and expected columns: the longest label of each, and its title."""
+    return (max([len("from")] + [len(r[0]) for r in rows]), max([len("to")] + [len(r[1]) for r in rows]),
+            max([len("expected")] + [len(r[3]) for r in rows]))  # fmt: skip
+
+
 def run(rows):
     """Probes every row, prints the table; then the positive controls. Returns the failures."""
     failures = 0
     passed = {}  # source -> set of expected results that matched
-    print(f"{'from':<22} {'to':<52} {'port':>5}  {'expected':<8} {'actual':<8}")
+    ws, wd, we = widths(rows)
+    print(f"{'from':<{ws}}  {'to':<{wd}}  {'port':>5}  {'expected':<{we}}  {'actual':<8}")
     for src, dst, port, expected, probe in rows:
         actual = probe()
         ok = actual == expected
         failures += 0 if ok else 1
         if ok:
             passed.setdefault(src.removesuffix(" (default)"), set()).add(expected)
-        print(f"{src:<22} {dst:<52} {port:>5}  {expected:<8} {actual:<8} {'✅' if ok else '❌'}")
-    print(f"\n{len(rows) - failures}/{len(rows)} rows as expected")
+        print(f"{src:<{ws}}  {dst:<{wd}}  {port:>5}  {expected:<{we}}  {paint(f'{actual:<8}', ok)} {'✅' if ok else '❌'}")
+    print("\n" + paint(f"{len(rows) - failures}/{len(rows)} rows as expected", failures == 0))
 
     # A closed result proves something only if the same source reaches what it should: a probe
     # that cannot connect at all would report every target closed.
     positive, negative = {"open", "yes", "valid", "accepted", "admitted"}, {"closed", "refused", "no"}
     for src, results in sorted(passed.items()):
         if results & negative and not results & positive:
-            print(f"❌ no positive control from {src}: its closed results prove nothing")
+            print(paint(f"❌ no positive control from {src}: its closed results prove nothing", False))
             failures += 1
     return failures
 
