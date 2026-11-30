@@ -37,8 +37,13 @@ class Report:
         path.write_text(json.dumps(asdict(self), indent=2) + "\n")
 
     def summary(self):
+        """One line per step, then the guide sections the steps ran, below the table."""
         lines = [f"{self.scenario} ({self.profile}, {self.mode}){' dry run' if self.dry_run else ''}"]
         for s in self.steps:
-            measures = ", ".join(f"{k}={v}" for k, v in s.measures.items())
-            lines.append(f"  {s.status:<10} {s.name:<16} {s.seconds:7.0f} s  {measures}")
+            measures = ", ".join(f"{k}={v}" for k, v in s.measures.items() if k != "guide")
+            lines.append(f"  {s.status:<10} {s.name:<16} {s.seconds:7.0f} s  {measures}".rstrip())
+        guides = [(s.name, s.measures["guide"]) for s in self.steps if s.measures.get("guide")]
+        if guides:
+            lines.append("guides:")
+            lines += [f"  {name:<16} {guide}" for name, guide in guides]
         return "\n".join(lines)

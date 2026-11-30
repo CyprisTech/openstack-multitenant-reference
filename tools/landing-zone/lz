@@ -197,6 +197,7 @@ def main(argv=None):
     if args.previous and previous.tree(work).exists():
         root = previous.tree(work)  # an upgrade started again: its states are in its worktree
     ctx = Context(scenario, mode, config, runner, root, work)
+    runner.root = str(root).rstrip("/") + "/"
     ctx.campaign = args.command == "campaign"
     if deployed is not None:
         deployment.prepare(ctx, deployed)

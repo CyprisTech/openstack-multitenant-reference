@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - ADR-0015 to ADR-0018 accepted.
+- `lz` prints the paths under the reference's root relative to it, where the commands run, and the home directory as `~`; the summary lists the guides of the steps below its table.
 
 ## [0.6.0] - 2026-11-27
 

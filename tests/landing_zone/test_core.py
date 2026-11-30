@@ -8,7 +8,7 @@ from pathlib import Path
 
 from landing_zone import retry
 from landing_zone.context import INPUTS, Context, StepFailed
-from landing_zone.report import StepReport
+from landing_zone.report import Report, StepReport
 from landing_zone.scenario import Scenario
 from landing_zone.steps import load
 from landing_zone.tools import CommandError, Result, Runner
@@ -70,6 +70,25 @@ class RunnerTest(unittest.TestCase):
     def test_real_run(self):
         result = Runner(echo=lambda line: None).run([sys.executable, "-c", "print('hi')"])
         self.assertEqual(result.stdout.strip(), "hi")
+
+    def test_paths_under_the_root_and_the_home_are_printed_short(self):
+        printed = []
+        runner = Runner(dry_run=True, echo=printed.append, root="/srv/ref")
+        home = str(Path.home())
+        runner.run(["ssh", "-F", "/srv/ref/work/ssh.cfg", "host"], env={"TF_DATA_DIR": "/srv/ref/.terraform/t"})
+        runner.run(["tofu", f"-var-file={home}/lz/shop.tfvars"])
+        self.assertEqual(printed, ["$ TF_DATA_DIR=.terraform/t ssh -F work/ssh.cfg host", "$ tofu '-var-file=~/lz/shop.tfvars'"])
+        self.assertEqual(runner.commands[0][0][2], "/srv/ref/work/ssh.cfg")  # what runs is unchanged
+
+
+class SummaryTest(unittest.TestCase):
+    def test_the_guides_are_listed_below_the_table(self):
+        report = Report("deploy", "private-cloud", "gateway", True)
+        step = report.step("planes")
+        step.status, step.measures = "ok", {"attachments": 6, "guide": "docs/a.md, docs/b.md"}
+        lines = report.summary().splitlines()
+        self.assertEqual(lines[1].split(), ["ok", "planes", "0", "s", "attachments=6"])
+        self.assertEqual(lines[2:], ["guides:", "  planes           docs/a.md, docs/b.md"])
 
 
 class SceneTest(unittest.TestCase):

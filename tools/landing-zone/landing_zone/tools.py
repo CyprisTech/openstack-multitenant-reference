@@ -31,8 +31,10 @@ class Runner:
     every command that is not quiet is printed too, so that the recording shows what the tools said.
     """
 
-    def __init__(self, dry_run=False, echo=print, fake=None, verbose=False):
+    def __init__(self, dry_run=False, echo=print, fake=None, verbose=False, root=None):
         self.dry_run = dry_run
+        # Paths under the repository root are printed relative to it, as the stacks already are.
+        self.root = str(root).rstrip("/") + "/" if root else None
         self.verbose = verbose
         self.echo = echo
         self.fake = fake or (lambda cmd: Result(0, ""))
@@ -44,8 +46,8 @@ class Runner:
         cmd = [str(c) for c in cmd]
         if not quiet:
             # The data directory of a tenant that shares its stack's directory, as a shell would show it.
-            data = f"TF_DATA_DIR={env['TF_DATA_DIR']} " if env and env.get("TF_DATA_DIR") else ""
-            self.echo("$ " + data + shlex.join(cmd))
+            data = f"TF_DATA_DIR={self.shown(env['TF_DATA_DIR'])} " if env and env.get("TF_DATA_DIR") else ""
+            self.echo("$ " + data + shlex.join(self.shown(c) for c in cmd))
         if self.dry_run:
             self.commands.append((cmd, str(cwd) if cwd else None))
             result = self.fake(cmd)
@@ -65,6 +67,14 @@ class Runner:
             raise CommandError(cmd, result)
         return result
 
+
+    def shown(self, text):
+        """`text` as printed: the paths under the repository root relative to it, where the commands
+        run, as the stacks already are; the home directory as `~`. The command stays one to paste."""
+        if self.root:
+            text = text.replace(self.root, "")
+        home = os.path.expanduser("~").rstrip("/")
+        return text.replace(home + "/", "~/") if home else text
 
     def _stream(self, cmd, cwd, env):
         lines = []
