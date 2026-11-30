@@ -2,12 +2,13 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-30
+- **Amended:** 2026-11-30, the administration path listed with the other ways into a tenant (wording only; the decision is unchanged)
 - **Deciders:** maintainers
 - **Refines:** [ADR-0004](0004-planes-and-isolation.md) (isolation), [ADR-0005](0005-stacks-contracts-and-access.md) (contracts and access), [ADR-0006](0006-exposure.md) (exposure), [ADR-0010](0010-kubernetes-shared-services.md) (shared services)
 
 ## Context
 
-Flows in the reference go one way. A consumer calls a shared service; a tenant pushes its metrics ([ADR-0007](0007-monitoring.md)); nothing enters a tenant except through one declared exception, the entry point, on the service address of a published domain ([ADR-0006](0006-exposure.md)). And a shared service is never published: [ADR-0010](0010-kubernetes-shared-services.md) keeps the shared and tenant stacks apart so that no single input exposes an internal service on the Internet.
+Flows in the reference go one way. A consumer calls a shared service; a tenant pushes its metrics ([ADR-0007](0007-monitoring.md)); nothing enters a tenant except through two declared ways: the entry point, on the service address of a published domain ([ADR-0006](0006-exposure.md)), and the administration path, from named administrator addresses to its bastion and Kubernetes API ([ADR-0005](0005-stacks-contracts-and-access.md), D5). And a shared service is never published: [ADR-0010](0010-kubernetes-shared-services.md) keeps the shared and tenant stacks apart so that no single input exposes an internal service on the Internet.
 
 Two needs do not fit:
 
@@ -27,7 +28,7 @@ Today the reference serves neither: a deployment runs the service twice, or step
 
 ### D1 — Flows stay one-way by default; every exception is declared, narrow and tested
 
-The default does not change. Three exceptions exist, each declared in the inputs, applied by the security groups of the target, and checked by rows of the isolation test: the entry point (ADR-0006), the access path (D2), the published shared service (D3). Nothing changes for a deployment that declares none: the flows, the isolation matrix and the diagrams describe it as they are.
+The default does not change. A tenant is entered only by the ways it declares: publication through the entry point (ADR-0006), administration from named addresses (ADR-0005, D5), and now the access path (D2); a shared service is reached from outside only by its published entry (D3). Each is declared in the inputs, applied by the security groups of the target, and checked by rows of the isolation test. Nothing changes for a deployment that declares none: the flows, the isolation matrix and the diagrams describe it as they are.
 
 ### D2 — The access path: a tenant admits a shared service, on chosen ports
 
