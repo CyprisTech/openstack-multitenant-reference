@@ -126,3 +126,18 @@ class OwnRowsTest(unittest.TestCase):
         expected = [("web t1-web-1", "192.0.2.80", 5432, "closed"), ("test runner", "192.0.2.81", 443, "open")]
         self.assertEqual([key(r) for r in listed], expected)
         self.assertEqual({r["rule"] for r in listed}, {"own"})
+
+
+class CheckWithRowsTest(unittest.TestCase):
+    def test_a_file_of_rows_needs_no_private_tenant(self):
+        import json
+        import subprocess
+        import sys
+        import tempfile
+
+        root = Path(__file__).resolve().parents[2]
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump([], f)
+        done = subprocess.run([sys.executable, str(root / "tests/isolation/check.py"), "--rows", f.name, "--key", "k"],
+                              capture_output=True, text=True)  # fmt: skip
+        self.assertNotIn("--private is required", done.stderr)

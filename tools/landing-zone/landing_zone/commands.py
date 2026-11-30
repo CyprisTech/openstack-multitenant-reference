@@ -183,11 +183,12 @@ def check(ctx, config):
     ctx.work.mkdir(parents=True, exist_ok=True)
     path = ctx.work / "isolation-rows.json"
     path.write_text(json.dumps(rows, indent=2) + "\n")
-    print(f"{len(rows)} rows from the configuration: {path}")
+    print(f"{len(rows)} rows from the configuration: {ctx.runner.shown(str(path))}")
     if ctx.runner.dry_run:
         for r in rows:
             print(f"  {r['source']['label']:<28} {r['target']['label']:<52} {r['port']:>5}  {r['expected']}  ({r['rule']})")
         return 0
     cmd = ["python3", "tests/isolation/check.py", "--rows", str(path), "--user", ctx.setting("ssh_user"),
            "--key", os.path.expanduser(ctx.setting("ssh_key"))]  # fmt: skip
-    return ctx.runner.run(cmd, cwd=ctx.root, check=False).returncode
+    # The table of the probes, and any error of the test, as they come.
+    return ctx.runner.run(cmd, cwd=ctx.root, check=False, stream=True).returncode

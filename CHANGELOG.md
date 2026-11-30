@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- `lz check` on a deployment without a private tenant: `check.py --rows` no longer requires `--private`, and `lz check` shows the output of the test, its table and its errors.
+
 ### Changed
 
 - ADR-0015 to ADR-0018 accepted.

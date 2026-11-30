@@ -151,7 +151,7 @@ def parse_args():
     ap.add_argument("--egress-allowed", default="http://archive.ubuntu.com/ubuntu/", help="URL of a declared name")
     ap.add_argument("--egress-refused", default="https://openstack.org/", help="a URL of a name not declared")
     args = ap.parse_args()
-    if not args.private:
+    if not args.private and not args.rows:  # a file of rows (lz check) names its own members
         ap.error("--private is required: the private tenant's directory or a file of its outputs")
     if args.egress and not args.egress_tenant:
         ap.error("--egress needs --egress-tenant: the tenant's directory or a file of its outputs")
